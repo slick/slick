@@ -616,4 +616,79 @@ class JdbcMapperTest extends AsyncTest[JdbcTestDB] {
       q.result.map(_ shouldBe Seq((1, (Some(Index(4)), true)), (2, (None, true)), (3, (None, false))))
     )
   }
+
+  /** A Boolean column stored as 'Y'/'N' works as a condition and as an operand of boolean operators */
+  def testBooleanMappedToStringInBooleanExpressions = {
+    class Tasks(tag: Tag) extends Table[(Int, Boolean)](tag, "tasks_yes_no") {
+      // Passed explicitly: in Scala 2 the built-in Boolean column type wins over a local implicit
+      val yesNo: BaseColumnType[Boolean] =
+        MappedColumnType.base[Boolean, String](b => if (b) "Y" else "N", _ == "Y")
+      def id = column[Int]("id")
+      def done = column[Boolean]("done")(yesNo)
+      def * = (id, done)
+    }
+    val tasks = TableQuery[Tasks]
+
+    seq(
+      tasks.schema.create,
+      tasks ++= Seq((1, true), (2, false), (3, true)),
+      tasks.filter(_.done).sortBy(_.id).map(_.id).result.map(_ shouldBe Seq(1, 3)),
+      tasks.filterNot(_.done).map(_.id).result.map(_ shouldBe Seq(2)),
+      tasks.filter(t => t.done && t.id > 1).map(_.id).result.map(_ shouldBe Seq(3)),
+      tasks.sortBy(_.id).map(t => Case.If(t.done).Then("done").Else("open")).result.map(_ shouldBe Seq("done", "open", "done")),
+      tasks.sortBy(_.id).map(t => !t.done).result.map(_ shouldBe Seq(false, true, false))
+    )
+  }
+
+  /** A Boolean column stored as 'Y'/'N', nullable or not, works in join conditions and HAVING clauses */
+  def testBooleanMappedToStringInJoinsAndHaving = {
+    class Tasks(tag: Tag) extends Table[(Int, Boolean, Option[Boolean])](tag, "tasks_yes_no_opt") {
+      // Passed explicitly: in Scala 2 the built-in Boolean column type wins over a local implicit
+      val yesNo: BaseColumnType[Boolean] =
+        MappedColumnType.base[Boolean, String](b => if (b) "Y" else "N", _ == "Y")
+      def id = column[Int]("id")
+      def done = column[Boolean]("done")(yesNo)
+      def approved = column[Option[Boolean]]("approved")(yesNo.optionType)
+      def * = (id, done, approved)
+    }
+    val tasks = TableQuery[Tasks]
+
+    seq(
+      tasks.schema.create,
+      tasks ++= Seq((1, true, Some(true)), (2, false, Some(false)), (3, true, None)),
+      tasks.filter(_.approved).map(_.id).result.map(_ shouldBe Seq(1)),
+      tasks.filterNot(_.approved).map(_.id).result.map(_ shouldBe Seq(2)),
+      tasks.filter(t => t.done && t.approved).map(_.id).result.map(_ shouldBe Seq(1)),
+      tasks.filter(_.approved.isDefined).sortBy(_.id).map(t => !t.approved).result.map(_ shouldBe Seq(Some(false), Some(true))),
+      tasks.join(tasks).on((a, b) => a.id === b.id && b.done).map(_._1.id).sorted.result.map(_ shouldBe Seq(1, 3)),
+      tasks.join(tasks.filter(_.id === 1)).on((a, _) => a.done).map(_._1.id).sorted.result.map(_ shouldBe Seq(1, 3)),
+      tasks.join(tasks.filter(_.id === 1)).on((a, _) => a.approved).map(_._1.id).result.map(_ shouldBe Seq(1)),
+      tasks.groupBy(_.done).map { case (done, ts) => (done, ts.length) }.filter(_._1).map(_._2).result.map(_ shouldBe Seq(2))
+    )
+  }
+
+  /** Conditions still work where the 'Y'/'N' mapping is the implicit column type for Boolean */
+  def testBooleanMappingInScopeOfConditions = {
+    // Named like the built-in column type in order to shadow it
+    implicit val booleanColumnType: BaseColumnType[Boolean] =
+      MappedColumnType.base[Boolean, String](b => if (b) "Y" else "N", _ == "Y")
+    class Tasks(tag: Tag) extends Table[(Int, Boolean)](tag, "tasks_yes_no_scope") {
+      def id = column[Int]("id")
+      def done = column[Boolean]("done")
+      def * = (id, done)
+    }
+    val tasks = TableQuery[Tasks]
+
+    seq(
+      tasks.schema.create,
+      tasks ++= Seq((1, true), (2, false), (3, true)),
+      tasks.filter(_.id === 2).map(_.id).result.map(_ shouldBe Seq(2)),
+      tasks.filterNot(_.id > 1).map(_.id).result.map(_ shouldBe Seq(1)),
+      tasks.filter(_.id.inSet(Seq(2))).map(_.id).result.map(_ shouldBe Seq(2)),
+      tasks.filter(t => t.done && t.id > 1).map(_.id).result.map(_ shouldBe Seq(3)),
+      tasks.join(tasks).on(_.id === _.id).map(_._1.id).sorted.result.map(_ shouldBe Seq(1, 2, 3)),
+      tasks.sortBy(_.id).map(t => Case.If(t.id === 2).Then("two").Else("other")).result
+        .map(_ shouldBe Seq("other", "two", "other"))
+    )
+  }
 }
