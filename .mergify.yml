@@ -1,8 +1,14 @@
+# The queue must check pull requests in place (on the pull request itself) for update_method to apply;
+# otherwise Mergify tests a draft pull request and merges the original un-rebased. In-place checks require
+# max_parallel_checks: 1 and the conditions in queue_conditions, with no separate merge_conditions.
+merge_queue:
+  max_parallel_checks: 1
+
 queue_rules:
   - name: default
-    # The queue merges as soon as these hold, whatever put the PR in the queue (the rule below or a
-    # manual `@mergifyio queue`), so they repeat the required checks.
-    merge_conditions:
+    # A PR enters the queue and merges only while these hold, whatever queued it (the rule below or a
+    # manual `@mergifyio queue`)
+    queue_conditions:
       - "-draft"
       - "check-success=Build and Test (javaMin, 2.12.x)"
       - "check-success=Build and Test (javaMin, 2.13.x)"
@@ -13,8 +19,9 @@ queue_rules:
       - "check-success=Check conformance with version policy (2.12.x)"
       - "check-success=Check conformance with version policy (2.13.x)"
       - "check-success=Check conformance with version policy (3.x)"
-    merge_method: merge
+    # Semi-linear history: rebase the PR onto main, then merge it with a merge commit
     update_method: rebase
+    merge_method: merge
 
 pull_request_rules:
   - name: Label Scala Steward and Renovate PRs with 'build'
@@ -30,15 +37,6 @@ pull_request_rules:
 
   - name: Automatic merge on approval
     conditions:
-      - "check-success=Build and Test (javaMin, 2.12.x)"
-      - "check-success=Build and Test (javaMin, 2.13.x)"
-      - "check-success=Build and Test (javaMin, 3.x)"
-      - "check-success=Build and Test (javaLatest, 2.12.x)"
-      - "check-success=Build and Test (javaLatest, 2.13.x)"
-      - "check-success=Build and Test (javaLatest, 3.x)"
-      - "check-success=Check conformance with version policy (2.12.x)"
-      - "check-success=Check conformance with version policy (2.13.x)"
-      - "check-success=Check conformance with version policy (3.x)"
       - "#changes-requested-reviews-by=0"
       - or:
           - "#approved-reviews-by>=1"
