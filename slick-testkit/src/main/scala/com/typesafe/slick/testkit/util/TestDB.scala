@@ -189,11 +189,10 @@ abstract class JdbcTestDB(val confName: String) extends SqlTestDB {
   /** Create a single-session database that reuses an existing connection.
     * Used internally by blockingRunOnSession. */
   def createSingleSessionDatabase(implicit session: profile.backend.Session): IODatabase = {
-    val wrappedConn = new DelegateConnection(session.conn) {
-      override def close(): Unit = ()
-    }
     val source = new JdbcDataSource {
-      def createConnection(): Connection = wrappedConn
+      def createConnection(): Connection = session.conn
+      // The session's owner closes the connection
+      override def releaseConnection(conn: Connection): Unit = ()
       def close(): Unit = ()
       val maxConnections: Option[Int] = Some(1)
     }

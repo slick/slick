@@ -3,6 +3,8 @@ package slick.jdbc
 import java.io.Closeable
 import java.sql.{Connection, Driver}
 
+import scala.util.control.NonFatal
+
 import slick.util.*
 import slick.util.ConfigExtensionMethods.*
 import slick.SlickException
@@ -17,6 +19,10 @@ trait JdbcDataSource extends Closeable {
 
   /** Create a new Connection or get one from the pool */
   def createConnection(): Connection
+
+  /** Give back a connection that `createConnection()` returned, for example by closing it or returning it to
+    * the pool. Slick calls this once for each connection, when it is done with it. */
+  def releaseConnection(conn: Connection): Unit = conn.close()
 
   /** If this object represents a connection pool managed directly by Slick, close it.
     * Otherwise no action is taken. */
@@ -75,9 +81,21 @@ class DataSourceJdbcDataSource(val ds: DataSource, val keepAliveConnection: Bool
 
   def createConnection(): Connection = {
     val c = ds.getConnection
-    if(connectionPreparer ne null) connectionPreparer(c)
-    c
+
+    if (connectionPreparer ne null) prepareOrClose(c) else c
   }
+
+  /** Apply the `connectionPreparer` to a new connection and return it, closing the connection if that fails. */
+  private def prepareOrClose(c: Connection): Connection =
+    try {
+      connectionPreparer(c)
+      c
+    } catch {
+      case NonFatal(ex) =>
+        try c.close()
+        catch { case NonFatal(closeEx) => ex.addSuppressed(closeEx) }
+        throw ex
+    }
 
   def close(): Unit = synchronized {
     try if(keepAliveConnection && (openedKeepAliveConnection ne null)) {
