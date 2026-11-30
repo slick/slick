@@ -13,7 +13,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import slick.basic.BasicDatabaseConfig
 import slick.cats.Database
-import slick.jdbc.{DataSourceJdbcDataSource, DatabaseConfig}
+import slick.jdbc.{ConnectionPreparer, DataSourceJdbcDataSource, DatabaseConfig, JdbcDataSource}
 import slick.jdbc.{H2Profile, JdbcProfile}
 
 class DataSourceTest {
@@ -307,6 +307,63 @@ class DataSourceTest {
     val classLoader = new RecordingClassLoader(getClass.getClassLoader)
     DataSourceJdbcDataSource.forConfig(c, null, "dataSourceClassLoader", classLoader).close()
     assertTrue(classLoader.requested.contains("org.h2.jdbcx.JdbcDataSource"))
+  }
+
+  private def h2DataSource(name: String): org.h2.jdbcx.JdbcDataSource = {
+    val ds = new org.h2.jdbcx.JdbcDataSource
+    ds.setURL(s"jdbc:h2:mem:$name")
+    ds
+  }
+
+  @Test def testFailingConnectionPreparerClosesConnection: Unit = {
+    val failure = new SQLException("preparer failed")
+    var prepared: Connection = null
+    val preparer = new ConnectionPreparer(ConfigFactory.empty) {
+      override def apply(c: Connection): Unit = {
+        prepared = c
+        throw failure
+      }
+    }
+    val source = new DataSourceJdbcDataSource(h2DataSource("failingPreparer"), false, None, preparer)
+    val thrown = try { source.createConnection(); null } catch { case ex: SQLException => ex }
+
+    assertSame("the preparer's exception should propagate", failure, thrown)
+    assertTrue("the connection should be closed", prepared.isClosed)
+  }
+
+  /** A source over a single H2 connection that records whether Slick released it. */
+  private class SingleConnectionSource(name: String) extends JdbcDataSource {
+    val conn: Connection = h2DataSource(name).getConnection
+    @volatile var released = false
+    def createConnection(): Connection = conn
+    def close(): Unit = ()
+    val maxConnections: Option[Int] = Some(1)
+  }
+
+  private def runSelectOne(source: JdbcDataSource): Unit = {
+    import H2Profile.api.actionBasedSQLInterpolation
+    val db = H2Profile.backend.makeDatabase[IO](DatabaseConfig.forSource(H2Profile, source)).unsafeRunSync()
+    try assertEquals(1, db.run(sql"select 1".as[Int].head).unsafeRunSync())
+    finally db.close()
+  }
+
+  @Test def testDefaultReleaseConnectionClosesConnection: Unit = {
+    val source = new SingleConnectionSource("defaultRelease")
+    runSelectOne(source)
+
+    assertTrue("the connection should be closed after its session", source.conn.isClosed)
+  }
+
+  @Test def testNoOpReleaseConnectionKeepsConnectionOpen: Unit = {
+    val source = new SingleConnectionSource("noOpRelease") {
+      override def releaseConnection(conn: Connection): Unit = released = true
+    }
+    try {
+      runSelectOne(source)
+
+      assertTrue("the connection should have been released", source.released)
+      assertFalse("the connection should still be open", source.conn.isClosed)
+    } finally source.conn.close()
   }
 }
 

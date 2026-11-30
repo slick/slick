@@ -294,8 +294,8 @@ trait JdbcBackend extends RelationalBackend {
   }
 
   class BaseSession[F[_]](val database: Database[F]) extends JdbcSessionDef {
-    // Connection is opened eagerly when the session is created.
-    // The BasicBackend.withSession helper controls when createSession() is called.
+    // Connection is opened eagerly when the session is created, and released through the source when the
+    // session is closed. The BasicBackend.withSession helper controls when createSession() is called.
     val conn = database.source.createConnection()
 
     lazy val metaData = conn.getMetaData()
@@ -315,7 +315,7 @@ trait JdbcBackend extends RelationalBackend {
       * to survive across multiple SDA invocations within the same session. */
     var statementParameters: List[JdbcBackend.StatementParameters] = null
 
-    def close(): Unit = { conn.close() }
+    def close(): Unit = { database.source.releaseConnection(conn) }
   }
 
   /**
