@@ -17,7 +17,11 @@ import javax.sql.DataSource
   * part of the backend cake. This trait defines the SPI for 3rd-party connection pool support. */
 trait JdbcDataSource extends Closeable {
 
-  /** Create a new Connection or get one from the pool */
+  /** Create a new Connection or get one from the pool
+    *
+    * A connection with auto-commit disabled has a transaction open, and Slick takes it to belong to whoever
+    * supplied the connection: Slick runs actions inside it and never commits or rolls it back. A connection
+    * Slick should manage transactions on, such as one from a pool, must therefore have auto-commit enabled. */
   def createConnection(): Connection
 
   /** Give back a connection that `createConnection()` returned, for example by closing it or returning it to
@@ -35,6 +39,21 @@ trait JdbcDataSource extends Closeable {
 }
 
 object JdbcDataSource extends Logging {
+  /** Apply `prepare` to a new connection and return it, closing the connection if that fails. */
+  private[jdbc] def prepareOrClose(c: Connection)(prepare: Connection => Unit): Connection =
+    try {
+      prepare(c)
+      c
+    } catch {
+      case NonFatal(ex) =>
+        try c.close()
+        catch { case NonFatal(closeEx) => ex.addSuppressed(closeEx) }
+        throw ex
+    }
+
+  /** Turn auto-commit on for `c` if it is off, so that Slick manages the transactions on it */
+  private[jdbc] def enableAutoCommit(c: Connection): Unit = if (!c.getAutoCommit) c.setAutoCommit(true)
+
   /** Create a JdbcDataSource from a `Config`. See `slick.jdbc.DatabaseConfig`
     * for documentation of the supported configuration parameters. */
   def forConfig(c: Config, driver: Driver, name: String, classLoader: ClassLoader): JdbcDataSource = {
@@ -79,22 +98,10 @@ class DataSourceJdbcDataSource(val ds: DataSource, val keepAliveConnection: Bool
     }
   }
 
-  def createConnection(): Connection = {
-    val c = ds.getConnection
-
-    if (connectionPreparer ne null) prepareOrClose(c) else c
-  }
-
-  /** Apply the `connectionPreparer` to a new connection and return it, closing the connection if that fails. */
-  private def prepareOrClose(c: Connection): Connection =
-    try {
-      connectionPreparer(c)
-      c
-    } catch {
-      case NonFatal(ex) =>
-        try c.close()
-        catch { case NonFatal(closeEx) => ex.addSuppressed(closeEx) }
-        throw ex
+  def createConnection(): Connection =
+    JdbcDataSource.prepareOrClose(ds.getConnection) { c =>
+      if (connectionPreparer ne null) connectionPreparer(c)
+      JdbcDataSource.enableAutoCommit(c)
     }
 
   def close(): Unit = synchronized {
