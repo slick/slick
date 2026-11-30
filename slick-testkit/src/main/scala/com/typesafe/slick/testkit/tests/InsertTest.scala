@@ -1,7 +1,9 @@
 package com.typesafe.slick.testkit.tests
 
 import scala.util.{Failure, Success}
+import cats.effect.{IO, Resource}
 import slick.jdbc.{JdbcCapabilities, MySQLProfile}
+import com.typesafe.slick.testkit.tests.InsertTest.ExpectedException
 import com.typesafe.slick.testkit.util.{AsyncTest, JdbcTestDB}
 
 class InsertTest extends AsyncTest[JdbcTestDB] {
@@ -683,6 +685,65 @@ class InsertTest extends AsyncTest[JdbcTestDB] {
     )
   }
 
+  // Upper-case names because Oracle and DB2 cannot return columns with lower-case names
+  class Customers(tag: Tag, tableName: String) extends Table[(Int, String)](tag, tableName) {
+    def id = column[Int]("ID", O.PrimaryKey, O.AutoInc)
+    def name = column[String]("NAME")
+    def * = (id, name)
+  }
+
+  def testInsertOrUpdateInTransaction = {
+    val customers = TableQuery(new Customers(_, "CUSTOMERS_IN_TRANSACTION"))
+
+    for {
+      _ <- customers.schema.create
+
+      _ <- (for {
+        _ <- customers += ((0, "Bob"))
+        _ <- customers.insertOrUpdate((0, "Alice"))
+        _ <- DBIO.failed(new ExpectedException)
+      } yield ()).transactionally.failed.map(_ should (_.isInstanceOf[ExpectedException]))
+      _ <- customers.result.map(_ shouldBe Nil)
+
+      // HSQLDB, Oracle, DB2 and SQL Server upsert in one statement, but emulate the `returning` variant with several
+      _ <- ifCap(jcap.returnInsertKey) {
+        for {
+          _ <- (for {
+            _ <- customers += ((0, "Bob"))
+            _ <- customers.returning(customers.map(_.id)).insertOrUpdate((0, "Alice"))
+            _ <- DBIO.failed(new ExpectedException)
+          } yield ()).transactionally.failed.map(_ should (_.isInstanceOf[ExpectedException]))
+          _ <- customers.result.map(_ shouldBe Nil)
+        } yield ()
+      }
+    } yield ()
+  }
+
+  def testInsertOrUpdateOnCallersConnection: IO[Unit] = {
+    val customers = TableQuery(new Customers(_, "CUSTOMERS_ON_CALLERS_CONNECTION"))
+
+    // A connection whose transaction belongs to the caller, like the one Flyway passes to a Java migration
+    val callersConnection = Resource.make(IO.blocking {
+      val session = rawDb.createSession()
+      session.conn.setAutoCommit(false)
+      session
+    })(session => IO.blocking(session.close()))
+
+    // Runs everything on the session's connection and leaves the connection open
+    def databaseOn(existingSession: tdb.profile.backend.Session) = {
+      implicit val session: tdb.profile.backend.Session = existingSession
+      Resource.make(IO.blocking(tdb.createSingleSessionDatabase))(db => IO.blocking(db.close()))
+    }
+
+    for {
+      _ <- db.run(customers.schema.create)
+      _ <- callersConnection.use { session =>
+        databaseOn(session).use(_.run(customers.insertOrUpdate((0, "Alice")))) >> IO.blocking(session.conn.rollback())
+      }
+      _ <- db.run(customers.result).map(_ shouldBe Nil)
+    } yield ()
+  }
+
   // sqlite donesn't care this case
   def testInsertAndUpdateShouldNotTruncateData = if (!tdb.confName.contains("sqlite")) {
     case class Test(id: Int, name: String)
@@ -802,4 +863,8 @@ class InsertTest extends AsyncTest[JdbcTestDB] {
     )
   }
 
+}
+
+object InsertTest {
+  private class ExpectedException extends RuntimeException
 }
