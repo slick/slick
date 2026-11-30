@@ -5,6 +5,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 import scala.jdk.CollectionConverters.*
 
+import cats.effect.SyncIO
 import cats.effect.unsafe.implicits.global
 
 import ch.qos.logback.classic.{Level, Logger}
@@ -93,8 +94,7 @@ class HikariCPConfigTest {
   @Test def testDataSourceClass(): Unit = {
     val c = config("""dataSourceClass = "org.h2.jdbcx.JdbcDataSource", properties.url = "jdbc:h2:mem:hikariConfigTest"""")
     withSource(c) { source =>
-      val conn = source.createConnection()
-      try assertTrue(conn.isValid(1)) finally conn.close()
+      source.connection[SyncIO].use(conn => SyncIO(assertTrue(conn.isValid(1)))).unsafeRunSync()
     }
   }
 

@@ -2,6 +2,7 @@ package slick.jdbc.hikaricp
 
 import java.sql.{Connection, Driver}
 
+import cats.effect.{Resource, Sync}
 import com.typesafe.config.Config
 import slick.jdbc.{DataSourceJdbcDataSource, JdbcDataSource, JdbcDataSourceFactory}
 import slick.util.SlickLogger
@@ -18,7 +19,7 @@ import slick.util.ConfigExtensionMethods._
 class HikariCPJdbcDataSource(val ds: com.zaxxer.hikari.HikariDataSource, val hconf: com.zaxxer.hikari.HikariConfig)
   extends JdbcDataSource {
 
-  def createConnection(): Connection = ds.getConnection()
+  def connection[F[_]: Sync]: Resource[F, Connection] = Resource.fromAutoCloseable(Sync[F].blocking(ds.getConnection()))
 
   def close(): Unit = ds.close()
 

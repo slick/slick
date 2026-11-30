@@ -3,6 +3,8 @@ package slick.jdbc
 import java.io.Closeable
 import java.sql.{Connection, Driver}
 
+import cats.effect.{Resource, Sync}
+
 import slick.util.*
 import slick.util.ConfigExtensionMethods.*
 import slick.SlickException
@@ -10,13 +12,14 @@ import slick.SlickException
 import com.typesafe.config.Config
 import javax.sql.DataSource
 
-/** A `JdbcDataSource` provides a way to create a `Connection` object for a database. It is
+/** A `JdbcDataSource` provides `Connection` objects for a database. It is
   * similar to a `javax.sql.DataSource` but simpler. Unlike [[JdbcBackend.JdbcDatabaseDef]] it is not a
   * part of the backend cake. This trait defines the SPI for 3rd-party connection pool support. */
 trait JdbcDataSource extends Closeable {
 
-  /** Create a new Connection or get one from the pool */
-  def createConnection(): Connection
+  /** A connection for Slick to use. Releasing the resource gives the connection back, for example by
+    * closing it or returning it to a pool. */
+  def connection[F[_]: Sync]: Resource[F, Connection]
 
   /** If this object represents a connection pool managed directly by Slick, close it.
     * Otherwise no action is taken. */
@@ -73,10 +76,9 @@ class DataSourceJdbcDataSource(val ds: DataSource, val keepAliveConnection: Bool
     }
   }
 
-  def createConnection(): Connection = {
-    val c = ds.getConnection
-    if(connectionPreparer ne null) connectionPreparer(c)
-    c
+  def connection[F[_]: Sync]: Resource[F, Connection] = {
+    val c = Resource.fromAutoCloseable(Sync[F].blocking(ds.getConnection))
+    if (connectionPreparer eq null) c else c.evalTap(conn => Sync[F].blocking(connectionPreparer(conn)))
   }
 
   def close(): Unit = synchronized {

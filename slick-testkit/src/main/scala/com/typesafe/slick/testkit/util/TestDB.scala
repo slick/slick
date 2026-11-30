@@ -5,7 +5,7 @@ import java.sql.Connection
 import java.util.Properties
 import java.util.zip.GZIPInputStream
 
-import cats.effect.IO
+import cats.effect.{IO, Resource, Sync}
 import cats.effect.unsafe.implicits.global
 
 import slick.jdbc.DatabaseConfig
@@ -189,11 +189,9 @@ abstract class JdbcTestDB(val confName: String) extends SqlTestDB {
   /** Create a single-session database that reuses an existing connection.
     * Used internally by blockingRunOnSession. */
   def createSingleSessionDatabase(implicit session: profile.backend.Session): IODatabase = {
-    val wrappedConn = new DelegateConnection(session.conn) {
-      override def close(): Unit = ()
-    }
     val source = new JdbcDataSource {
-      def createConnection(): Connection = wrappedConn
+      // The session's owner closes its connection
+      def connection[F[_]: Sync]: Resource[F, Connection] = Resource.pure(session.conn)
       def close(): Unit = ()
       val maxConnections: Option[Int] = Some(1)
     }

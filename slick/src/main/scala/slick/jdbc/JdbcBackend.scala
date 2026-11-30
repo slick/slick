@@ -4,7 +4,7 @@ import scala.util.control.NonFatal
 
 import java.sql.{Array => _, *}
 
-import cats.effect.Async
+import cats.effect.{Async, SyncIO}
 
 import slick.relational.RelationalBackend
 import slick.basic.ActionListener
@@ -294,9 +294,10 @@ trait JdbcBackend extends RelationalBackend {
   }
 
   class BaseSession[F[_]](val database: Database[F]) extends JdbcSessionDef {
-    // Connection is opened eagerly when the session is created.
+    // Connection is acquired eagerly when the session is created, and released when it is closed.
     // The BasicBackend.withSession helper controls when createSession() is called.
-    val conn = database.source.createConnection()
+    private[this] val acquired = database.source.connection[SyncIO].allocated.unsafeRunSync()
+    val conn: Connection = acquired._1
 
     lazy val metaData = conn.getMetaData()
 
@@ -315,7 +316,7 @@ trait JdbcBackend extends RelationalBackend {
       * to survive across multiple SDA invocations within the same session. */
     var statementParameters: List[JdbcBackend.StatementParameters] = null
 
-    def close(): Unit = { conn.close() }
+    def close(): Unit = acquired._2.unsafeRunSync()
   }
 
   /**
