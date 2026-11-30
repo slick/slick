@@ -1,6 +1,6 @@
 package slick.jdbc
 
-import java.sql.Driver
+import java.sql.{Connection, Driver}
 import java.util.Properties
 import javax.naming.InitialContext
 import javax.sql.DataSource
@@ -48,6 +48,21 @@ trait DatabaseConfig extends slick.basic.DatabaseConfig {
     val ds = new DriverDataSource(url, user, password, prop, driverObject = driver)
     forSource(profile, new DataSourceJdbcDataSource(ds, keepAliveConnection = false, maxConnections = None))
   }
+
+  /** A config for running actions on `conn`, a connection that its caller opened and will close, such
+    * as the connection a migration tool hands to a migration. Slick runs actions on it one at a time and
+    * never closes it. The caller must not use the connection while Slick is using it. */
+  def forConnection[P <: JdbcProfile](
+    profile: P,
+    conn: Connection
+  ): JdbcDatabaseConfig[P] =
+    forSource(profile, new JdbcDataSource {
+      def createConnection(): Connection = conn
+      // The caller owns the connection and closes it
+      override def releaseConnection(conn: Connection): Unit = ()
+      def close(): Unit = ()
+      val maxConnections: Option[Int] = Some(1)
+    })
 
   def forName[P <: JdbcProfile](
     profile: P,
