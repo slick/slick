@@ -5,9 +5,6 @@ import sbt.protocol.testing.TestResult
 
 val testAll = taskKey[Unit]("Run all tests")
 
-val cleanCompileTimeTests =
-  taskKey[Unit]("Delete files used for compile-time tests which should be recompiled every time.")
-
 /* Test Configuration for running tests on doc sources */
 val DocTest = config("doctest").extend(Test)
 
@@ -308,16 +305,6 @@ lazy val testkit =
       //connectInput in run := true,
       run / javaOptions += "-Dslick.ansiDump=true",
       //javaOptions in run += "-verbose:gc",
-      // Delete classes in "compile" packages after compiling. (Currently only slick.test.compile.NestedShapeTest)
-      // These are used for compile-time tests and should be recompiled every time.
-      Test / cleanCompileTimeTests := Def.uncached {
-        val products = fileTreeView.value.list(
-          (Test / classDirectory).value.toGlob / ** / "compile" / *
-        ).map(x => x._1.toFile)
-        streams.value.log.info(s"Deleting $products")
-        IO.delete(products)
-      },
-      (Test / cleanCompileTimeTests) := (Test / cleanCompileTimeTests).triggeredBy(Test / compile).value,
       // Tests within a forked group share databases (e.g. the codegen tests all create the same tables in the same
       // embedded databases), so they must run sequentially. sbt 2 defaults testForkedParallel to true; sbt 1 did not.
       Test / testForkedParallel := false,
