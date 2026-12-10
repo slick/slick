@@ -21,6 +21,9 @@ queue_rules:
       - "check-success=Check conformance with version policy (3.x)"
     # Semi-linear history: rebase the PR onto main, then merge it with a merge commit
     update_method: rebase
+    # GitHub doesn't let Mergify rewrite the branch of a pull request opened by another GitHub App (Scala Steward,
+    # Renovate), so it rebases those as this user, who must have signed in to the Mergify dashboard
+    update_bot_account: hvesalai
     merge_method: merge
 
 pull_request_rules:
