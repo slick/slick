@@ -83,10 +83,10 @@ only thing that changes is how you construct the database.
   literal's column type (except on MySQL and Oracle). If you map a `String` onto a PostgreSQL column of a custom type
   such as an enum or `jsonb`, a `None` literal of it is now cast to `VARCHAR`, and a union of it with that column
   fails. Give such a column type the real SQL type name, see @ref:[Custom Database Types](userdefined.md#custom-database-types).
-- **`insertOrUpdate` on a pool with `autoCommit = false`:** outside `transactionally`, an upsert is no longer
-  committed. Like every other write on such a pool, it is rolled back when the connection goes back to the pool. In
-  Slick 3, some upserts were committed there. Wrap upserts that must be kept in `.transactionally`
-  ([#3771](https://github.com/slick/slick/pull/3771)).
+- **Pools configured with `autoCommit = false`:** Slick now turns auto-commit on for every connection it gets from a
+  pool, and the HikariCP `autoCommit` setting is no longer read (setting it to `false` logs a warning). Writes outside
+  `transactionally` are therefore committed. With Slick 3, most of them were rolled back when the connection went
+  back to the pool.
 
 ---
 

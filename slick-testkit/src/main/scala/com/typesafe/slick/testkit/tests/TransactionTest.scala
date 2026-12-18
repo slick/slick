@@ -4,7 +4,9 @@ import com.typesafe.slick.testkit.tests.TransactionTest.ExpectedException
 import com.typesafe.slick.testkit.util.{AsyncTest, JdbcTestDB}
 import scala.annotation.nowarn
 
-import slick.jdbc.TransactionIsolation
+import cats.effect.{IO, Resource}
+
+import slick.jdbc.{DatabaseConfig, TransactionIsolation}
 
 class TransactionTest extends AsyncTest[JdbcTestDB] {
   import tdb.profile.api._
@@ -92,6 +94,30 @@ class TransactionTest extends AsyncTest[JdbcTestDB] {
         _ <- getTI.map(_ shouldBe ti1)
       } yield ()).withPinnedSession
     }}
+  }
+
+  /** A migration tool (such as Flyway) runs each migration in a transaction on a connection it opened, and commits or
+    * rolls back the migration's work together with its own bookkeeping. */
+  def testMigrationOnCallersConnection: IO[Unit] = {
+    class Names(tag: Tag) extends Table[String](tag, "MIGRATION_NAMES") {
+      def name = column[String]("NAME", O.PrimaryKey)
+      def * = name
+    }
+    val names = TableQuery[Names]
+
+    // Application code that a migration reuses often runs its own work transactionally
+    val migration = (names += "a").andThen(names += "b").transactionally
+
+    Resource.make(IO.blocking(rawDb.createSession().conn))(conn => IO.blocking(conn.close())).use { conn =>
+      for {
+        _ <- db.run(names.schema.create)
+        _ <- IO.blocking(conn.setAutoCommit(false))
+        _ <- slick.cats.Database.resource(DatabaseConfig.forConnection[tdb.profile.type](tdb.profile, conn))
+          .use(_.run(migration))
+        _ <- IO.blocking(conn.rollback())
+        _ <- db.run(names.result).map(_ shouldBe Nil)
+      } yield ()
+    }
   }
 }
 
