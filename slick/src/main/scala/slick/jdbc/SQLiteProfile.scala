@@ -168,6 +168,28 @@ trait SQLiteProfile extends JdbcProfile with JdbcActionComponent.MultipleRowsPer
       override def columns = super.columns.map(_.stripPrefix("\"").stripSuffix("\""))
     }
 
+    /** SQLite ignores the case of column names, and the driver reports the columns of a primary key and the referenced
+      * columns of a foreign key as the key spells them. Replace these names with the ones in the column definitions,
+      * which the model is built from. */
+    private def definedColumnName(columns: Seq[MColumn], name: String): String = {
+      val names = columns.map(_.name)
+      if(names.contains(name)) name else names.find(_.equalsIgnoreCase(name)).getOrElse(name)
+    }
+
+    override def readPrimaryKeys(t: MTable) =
+      for {
+        pks <- super.readPrimaryKeys(t)
+        cs <- readColumns(t)
+      } yield pks.map(pk => pk.copy(column = definedColumnName(cs, pk.column)))
+
+    override def readForeignKeys(t: MTable) =
+      super.readForeignKeys(t).flatMap(fks => DBIO.sequence(fks.map { fk =>
+        // super has already removed foreign keys to tables outside the model
+        readColumns(tableNamersByQName(fk.head.pkTable).meta).map(cs =>
+          fk.map(c => c.copy(pkColumn = definedColumnName(cs, c.pkColumn)))
+        )
+      }))
+
     override def readIndices(t: MTable) = super.readIndices(t).map(
       _.filterNot(
         _.exists( _.indexName.exists(_.startsWith("sqlite_autoindex_")) )
