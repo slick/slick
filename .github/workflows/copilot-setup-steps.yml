@@ -11,6 +11,10 @@ on:
     paths:
       - .github/workflows/copilot-setup-steps.yml
 
+env:
+  # Download from a mirror of Maven Central first, see the comment in the file
+  SBT_OPTS: -Dsbt.repository.config=.github/sbt-repositories
+
 jobs:
   # The job MUST be called `copilot-setup-steps` or it will not be picked up by Copilot.
   copilot-setup-steps:

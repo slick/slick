@@ -6,6 +6,8 @@ on:
 
 env:
   JAVA_VERSION: "17"
+  # Download from a mirror of Maven Central first, see the comment in the file
+  SBT_OPTS: -Dsbt.repository.config=.github/sbt-repositories
 
 jobs:
   generate-report:

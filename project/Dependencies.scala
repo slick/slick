@@ -29,7 +29,7 @@ object Dependencies {
   val fs2Core    = "co.fs2"        %% "fs2-core"    % "3.16.0"
   val munitCatsEffect = "org.typelevel" %% "munit-cats-effect" % "2.2.1"
   val scalatestplusTestNG = "org.scalatestplus" %% "testng-7-5" % "3.2.17.0"
-  val zioVersion = "2.1.27"
+  val zioVersion = "2.1.28"
   val zio = "dev.zio" %% "zio" % zioVersion
   val zioStreams = "dev.zio" %% "zio-streams" % zioVersion
   val zioInteropCats = "dev.zio" %% "zio-interop-cats" % "23.1.0.15"
@@ -42,7 +42,7 @@ object Dependencies {
     "junit" % "junit-dep" % "4.11",
     "com.github.sbt" % "junit-interface" % "0.13.3"
   )
-  val logback = "ch.qos.logback" % "logback-classic" % "1.6.8"
+  val logback = "ch.qos.logback" % "logback-classic" % "1.6.10"
   val hikariCP = "com.zaxxer" % "HikariCP" % "7.1.0"
   val dropwizardMetricsVersion = "4.2.40"
   val dropwizardMetrics = Seq(
@@ -50,7 +50,7 @@ object Dependencies {
     "io.dropwizard.metrics" % "metrics-healthchecks" % dropwizardMetricsVersion
   )
 
-  val h2 = "com.h2database" % "h2" % "2.5.252"
+  val h2 = "com.h2database" % "h2" % "2.6.260"
   val sqlServer = "com.microsoft.sqlserver" % "mssql-jdbc" % "13.6.3.jre11"
 
   val testDBs = Seq(
