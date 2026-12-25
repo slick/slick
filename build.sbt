@@ -213,7 +213,10 @@ lazy val slickCompatCollections =
 def slickCollectionsCompatSettings = Seq(
   libraryDependencies ++= Dependencies.scalaCollectionCompat.value,
   // So that compiled from slickCompatCollections sbt module appear in slick
-  (Compile / packageBin / mappings) ++= (slickCompatCollections / Compile / packageBin / mappings).value,
+  // Only its classes: coverage builds also write their data and reports to the class directory, and slick has its own
+  (Compile / packageBin / mappings) ++=
+    (slickCompatCollections / Compile / packageBin / mappings).value
+      .filter { case (_, path) => path.startsWith("slick") },
   (Compile / packageSrc / mappings) ++= (slickCompatCollections / Compile / packageSrc / mappings).value,
   projectDependencies := projectDependencies.value.filterNot(_.name.equalsIgnoreCase("slickcompatcollections")),
   scalacOptions ++= scala2InlineSettings.value
