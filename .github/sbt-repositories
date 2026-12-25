@@ -1,0 +1,12 @@
+# Where sbt downloads from in CI, selected with -Dsbt.repository.config in the workflows. This is the list built into
+# the sbt launcher, with Google's mirror of Maven Central added before Maven Central itself. Maven Central rate-limits
+# the shared GitHub runners (HTTP 429); now it is only asked for what the mirror does not have. It is spelled out with a
+# name and URL because sbt moves the predefined `maven-central` entry ahead of the mirror.
+[repositories]
+  local
+  google-maven-central: https://maven-central.storage-download.googleapis.com/maven2/
+  maven-central-fallback: https://repo1.maven.org/maven2/
+  sbt-maven-releases: https://repo.scala-sbt.org/scalasbt/maven-releases/, bootOnly
+  sbt-maven-snapshots: https://repo.scala-sbt.org/scalasbt/maven-snapshots/, bootOnly
+  typesafe-ivy-releases: https://repo.typesafe.com/typesafe/ivy-releases/, [organization]/[module]/[revision]/[type]s/[artifact](-[classifier]).[ext], bootOnly
+  sbt-ivy-snapshots: https://repo.scala-sbt.org/scalasbt/ivy-snapshots/, [organization]/[module]/[revision]/[type]s/[artifact](-[classifier]).[ext], bootOnly
