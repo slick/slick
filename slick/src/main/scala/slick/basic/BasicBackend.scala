@@ -22,6 +22,8 @@ import org.slf4j.LoggerFactory
    * Concrete backends like `JdbcBackend` extend this type and provide concrete
    * types for `Database` and `Session`. */
 trait BasicBackend { self =>
+  import BasicBackend.TransactionStart
+
   protected lazy val actionLogger = new SlickLogger(LoggerFactory.getLogger(classOf[BasicBackend].getName+".action"))
 
   protected[this] def logAction(a: DBIOAction[?, NoStream, Nothing]): Unit = {
@@ -97,7 +99,7 @@ trait BasicBackend { self =>
     sessionRelease:        Option[AnyRef],   // None = no session open; Some(F[Unit]) = finalizer to close session + release connection slot; AnyRef for the same reason as session
     transactionDepth:      Int,              // nesting depth of .transactionally scopes (0 = no transaction)
     isolationLevel:        Option[Int],      // None = database default
-    previousIsolationLevel: Option[Int],     // isolation level to restore after outermost transaction ends
+    transactionStart:      Option[TransactionStart], // how the outermost transaction scope began on the session; None until it has a session
     pinnedDepth:           Int               // nesting depth of withPinnedSession scopes (0 = not pinned)
   ) {
     def inTransaction: Boolean = transactionDepth > 0
@@ -112,7 +114,7 @@ trait BasicBackend { self =>
       sessionRelease         = None,
       transactionDepth       = 0,
       isolationLevel         = None,
-      previousIsolationLevel = None,
+      transactionStart       = None,
       pinnedDepth            = 0
     )
   }
@@ -229,7 +231,7 @@ trait BasicBackend { self =>
       *
       * On error or cancellation the session + permit are released via `releaseAcquired` and
       * `ExecState` is rolled back to remove the session-instance fields that were written during
-      * this call (`session`, `sessionRelease`, `previousIsolationLevel`). The transaction-scope
+      * this call (`session`, `sessionRelease`, `transactionStart`). The transaction-scope
       * fields (`transactionDepth`, `isolationLevel`) are left untouched because they belong to
       * the outer scope, not to this session handoff. */
     private def installSession(
@@ -246,8 +248,8 @@ trait BasicBackend { self =>
         ))
       val setupTx: F[Unit] =
         if (state.inTransaction)
-          F.blocking(setupTransaction(session, state.isolationLevel)).flatMap { prev =>
-            ctx.update(_.copy(previousIsolationLevel = prev))
+          F.blocking(setupTransaction(session, state.isolationLevel)).flatMap { start =>
+            ctx.update(_.copy(transactionStart = Some(start)))
           }
         else F.unit
 
@@ -263,7 +265,7 @@ trait BasicBackend { self =>
           ctx.update { s =>
             s.session match {
               case Some(curr) if curr eq session.asInstanceOf[AnyRef] =>
-                s.copy(session = None, sessionRelease = None, previousIsolationLevel = None)
+                s.copy(session = None, sessionRelease = None, transactionStart = None)
               case _ =>
                 s
             }
@@ -294,21 +296,21 @@ trait BasicBackend { self =>
         // (interpret / streamInterpret) only register exitTransactionScope as a
         // finalizer *after* enterTransactionScope succeeds, so any state mutation
         // that happens here must be safe to leave behind on failure.
-        val setup: F[Option[Int]] =
+        val setup: F[Option[TransactionStart]] =
           if (isOutermost) {
             s.session match {
               case Some(sess) =>
-                asyncF.blocking(setupTransaction(sess.asInstanceOf[Session], isolationLevel))
+                asyncF.blocking(Some(setupTransaction(sess.asInstanceOf[Session], isolationLevel)))
               case None =>
                 asyncF.pure(None) // no session yet; setupTransaction called in installSession
             }
           } else asyncF.pure(None)
 
-        setup.flatMap { prevIsolation =>
+        setup.flatMap { start =>
           ctx.update(s => s.copy(
-            transactionDepth       = s.transactionDepth + 1,
-            isolationLevel         = if (isOutermost) isolationLevel else s.isolationLevel,
-            previousIsolationLevel = if (isOutermost) prevIsolation.orElse(s.previousIsolationLevel) else s.previousIsolationLevel
+            transactionDepth = s.transactionDepth + 1,
+            isolationLevel   = if (isOutermost) isolationLevel else s.isolationLevel,
+            transactionStart = if (isOutermost) start.orElse(s.transactionStart) else s.transactionStart
           ))
         }
       }
@@ -323,21 +325,21 @@ trait BasicBackend { self =>
       ctx.get.flatMap { s =>
         val commitOrRollback: F[Unit] =
           if (s.transactionDepth == 1) {
-            s.session match {
-              case Some(sess) =>
+            (s.session, s.transactionStart) match {
+              case (Some(sess), Some(started: TransactionStart.Started)) =>
                 if (succeeded)
-                  asyncF.blocking(commitTransaction(sess.asInstanceOf[Session], s.previousIsolationLevel))
+                  asyncF.blocking(commitTransaction(sess.asInstanceOf[Session], started))
                 else
-                  asyncF.blocking(rollbackTransaction(sess.asInstanceOf[Session], s.previousIsolationLevel))
-              case None => asyncF.unit
+                  asyncF.blocking(rollbackTransaction(sess.asInstanceOf[Session], started))
+              case _ => asyncF.unit
             }
           } else asyncF.unit
 
         val decrementDepth: F[Unit] =
           ctx.update(s => s.copy(
-            transactionDepth       = math.max(0, s.transactionDepth - 1),
-            isolationLevel         = if (s.transactionDepth <= 1) None else s.isolationLevel,
-            previousIsolationLevel = if (s.transactionDepth <= 1) None else s.previousIsolationLevel
+            transactionDepth = math.max(0, s.transactionDepth - 1),
+            isolationLevel   = if (s.transactionDepth <= 1) None else s.isolationLevel,
+            transactionStart = if (s.transactionDepth <= 1) None else s.transactionStart
           )) >> (if (s.transactionDepth == 0)
             asyncF.delay(actionLogger.warn("exitTransactionScope called with transactionDepth == 0; this is a bug"))
           else asyncF.unit)
@@ -585,18 +587,18 @@ trait BasicBackend { self =>
       actionListener.aroundStreamOpen(a, streamExec)
     }
 
-    /** Set up a transaction on a freshly-acquired connection.
-      * Returns the previous isolation level (to be restored after the transaction ends),
-      * or None if the isolation level was not changed. Override in JdbcBackend. */
-    protected def setupTransaction(session: Session, isolationLevel: Option[Int]): Option[Int] = None
-
-    /** Commit the transaction on the session, restoring the given isolation level if provided.
+    /** Begin the outermost transaction scope on a session: start a transaction, or join the one already open.
       * Override in JdbcBackend. */
-    protected def commitTransaction(session: Session, previousIsolationLevel: Option[Int]): Unit = ()
+    protected def setupTransaction(session: Session, isolationLevel: Option[Int]): TransactionStart =
+      TransactionStart.Started(None)
 
-    /** Rollback the transaction on the session, restoring the given isolation level if provided.
+    /** Commit the transaction that `started` started on the session, and undo what starting it changed.
       * Override in JdbcBackend. */
-    protected def rollbackTransaction(session: Session, previousIsolationLevel: Option[Int]): Unit = ()
+    protected def commitTransaction(session: Session, started: TransactionStart.Started): Unit = ()
+
+    /** Roll back the transaction that `started` started on the session, and undo what starting it changed.
+      * Override in JdbcBackend. */
+    protected def rollbackTransaction(session: Session, started: TransactionStart.Started): Unit = ()
 
     /** The core recursive interpreter for `DBIOAction` values.
       *
@@ -784,5 +786,22 @@ trait BasicBackend { self =>
     def transactionDepth: Int
     /** Whether the session is currently pinned (from ExecState.pinned). */
     def isPinned: Boolean
+  }
+}
+
+object BasicBackend {
+  /** How the outermost `transactionally` scope began on a session: by starting a transaction, or by finding one
+    * already open. */
+  sealed trait TransactionStart
+
+  object TransactionStart {
+    /** A transaction was already open on the session. It belongs to whoever opened it, so the scope runs inside it
+      * and neither commits nor rolls it back. */
+    case object Joined extends TransactionStart
+
+    /** The scope started the transaction, so it commits or rolls it back.
+      *
+      * @param previousIsolationLevel the isolation level to restore afterwards, if starting the transaction changed it */
+    final case class Started(previousIsolationLevel: Option[Int]) extends TransactionStart
   }
 }
