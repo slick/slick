@@ -50,7 +50,7 @@ object Dependencies {
     "io.dropwizard.metrics" % "metrics-healthchecks" % dropwizardMetricsVersion
   )
 
-  val h2 = "com.h2database" % "h2" % "2.5.252"
+  val h2 = "com.h2database" % "h2" % "2.6.260"
   val sqlServer = "com.microsoft.sqlserver" % "mssql-jdbc" % "13.6.3.jre11"
 
   val testDBs = Seq(
