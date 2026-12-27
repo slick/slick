@@ -28,9 +28,9 @@ sbt doc
 
 ### Running Tests
 
-Read [DEVELOPING.md](DEVELOPING.md) before running tests. It covers the setting needed to load the build in a linked
-git worktree, how to select testkit tests (`testOnly` patterns and the arguments after `--`), how to set system
-properties in the forked test JVMs, and how to enable the service databases.
+Read [DEVELOPING.md](DEVELOPING.md) before running tests. It covers how to select testkit tests (`testOnly` patterns
+and the arguments after `--`), how to set system properties in the forked test JVMs, and how to enable the service
+databases.
 
 ### Development Build Tasks
 

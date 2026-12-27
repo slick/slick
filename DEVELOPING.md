@@ -11,13 +11,6 @@ sbt testkit/DocTest/test  # the examples in the manual
 sbt "++3.x testkit/test"  # under the Scala 3 version in `crossScalaVersions` (likewise ++2.12.x, ++2.13.x)
 ```
 
-## Working in a linked git worktree
-
-In a worktree created with `git worktree add`, the build fails to load with
-`org.eclipse.jgit.errors.NoWorkTreeException: Bare Repository has neither a working tree, nor an index`: sbt-git
-reads the repository through JGit, which fails there. Set `SBT_GIT_USE_CONSOLE_FOR_RO_GIT=1` to make sbt-git
-run the `git` command instead.
-
 ## Selecting testkit tests
 
 Most of Slick's tests are testkit test classes in `com.typesafe.slick.testkit.tests` (`slick-testkit/src/main`).
