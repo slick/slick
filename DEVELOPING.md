@@ -73,6 +73,11 @@ mise daemons start postgres   # waits until the database accepts connections
 mise daemons stop             # stops and removes this checkout's containers, with their data
 ```
 
+A separate clone is a main checkout too, so it uses the same default ports, and mise refuses to start a database whose
+port another clone's database holds. Don't run the tests then: they would connect to the other clone's database. Either
+stop that one, or give this clone another port in an uncommitted `mise.local.toml`: copy the whole `[daemons.<name>]`
+table from `mise.toml`, change `base`, and set `container_port` to the original `base` if the table has none.
+
 Without mise, `docker compose up -d postgres` starts the same database on the default port, shared by every checkout.
 
 The test JVM reads the configuration file named by the system property `slick.testkit-config`, or else by the
