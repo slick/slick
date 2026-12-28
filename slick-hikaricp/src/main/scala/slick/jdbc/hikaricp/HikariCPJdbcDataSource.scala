@@ -18,7 +18,8 @@ import slick.util.ConfigExtensionMethods._
 class HikariCPJdbcDataSource(val ds: com.zaxxer.hikari.HikariDataSource, val hconf: com.zaxxer.hikari.HikariConfig)
   extends JdbcDataSource {
 
-  def createConnection(): Connection = ds.getConnection()
+  def createConnection(): Connection =
+    JdbcDataSource.prepareOrClose(ds.getConnection())(JdbcDataSource.enableAutoCommit)
 
   def close(): Unit = ds.close()
 
@@ -39,7 +40,10 @@ object HikariCPJdbcDataSource extends JdbcDataSourceFactory {
     } yield
       s"Both `maximumPoolSize` ($maximumPoolSize) and `maxConnections` ($maxConnections) are set. The pool size is " +
         s"taken from `maximumPoolSize` and `maxConnections` is ignored for it. Set only one of them; a " +
-        "`maximumPoolSize` can also come from a `reference.conf` file of a library.").toSeq
+        "`maximumPoolSize` can also come from a `reference.conf` file of a library.").toSeq ++
+      c.getBooleanOpt("autoCommit").filterNot(identity).map(_ =>
+        "`autoCommit = false` is ignored. Slick turns auto-commit on for the connections it gets from the pool and " +
+          "manages transactions itself; use `transactionally` to run statements in one transaction.")
 
   def forConfig(c: Config, driver: Driver, name: String, classLoader: ClassLoader): HikariCPJdbcDataSource = {
     val hconf = hikariConfig(c, name, classLoader)
@@ -78,7 +82,6 @@ object HikariCPJdbcDataSource extends JdbcDataSourceFactory {
     c.getPropertiesOpt("properties").foreach(hconf.setDataSourceProperties)
 
     // Frequently used pool configuration
-    c.getBooleanOpt("autoCommit").foreach(hconf.setAutoCommit)
     c.getStringOpt("exceptionOverrideClassName").foreach(hconf.setExceptionOverrideClassName)
 
     val defaultPoolSize = c.getIntOpt("maxConnections").orElse(c.getIntOpt("numThreads")).getOrElse(20)

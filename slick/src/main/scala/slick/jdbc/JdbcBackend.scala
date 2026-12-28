@@ -8,6 +8,7 @@ import cats.effect.Async
 
 import slick.relational.RelationalBackend
 import slick.basic.ActionListener
+import slick.basic.BasicBackend.TransactionStart
 import slick.basic.ConcurrencyControl.*
 import slick.util.*
 import slick.util.ConfigExtensionMethods.*
@@ -96,26 +97,29 @@ trait JdbcBackend extends RelationalBackend {
     // Transaction helpers — called by the interpreter
     // ------------------------------------------------------------------
 
-    override protected def setupTransaction(session: Session, isolationLevel: Option[Int]): Option[Int] = {
-      val prev = isolationLevel.map(_ => session.conn.getTransactionIsolation)
-      isolationLevel.foreach(session.conn.setTransactionIsolation)
-      session.conn.setAutoCommit(false)
-      prev
-    }
+    // With auto-commit off a transaction is already open, and whoever opened it commits or rolls it back
+    override protected def setupTransaction(session: Session, isolationLevel: Option[Int]): TransactionStart =
+      if (!session.conn.getAutoCommit) TransactionStart.Joined
+      else {
+        val prev = isolationLevel.map(_ => session.conn.getTransactionIsolation)
+        isolationLevel.foreach(session.conn.setTransactionIsolation)
+        session.conn.setAutoCommit(false)
+        TransactionStart.Started(prev)
+      }
 
-    override protected def commitTransaction(session: Session, previousIsolationLevel: Option[Int]): Unit =
+    override protected def commitTransaction(session: Session, started: TransactionStart.Started): Unit =
       try session.conn.commit()
       finally {
-        previousIsolationLevel.foreach(session.conn.setTransactionIsolation)
+        started.previousIsolationLevel.foreach(session.conn.setTransactionIsolation)
         session.conn.setAutoCommit(true)
       }
 
-    override protected def rollbackTransaction(session: Session, previousIsolationLevel: Option[Int]): Unit =
+    override protected def rollbackTransaction(session: Session, started: TransactionStart.Started): Unit =
       try session.conn.rollback()
       catch { case NonFatal(_) => () }
       finally
         try {
-          previousIsolationLevel.foreach(session.conn.setTransactionIsolation)
+          started.previousIsolationLevel.foreach(session.conn.setTransactionIsolation)
           session.conn.setAutoCommit(true)
         }
         catch { case NonFatal(_) => () }

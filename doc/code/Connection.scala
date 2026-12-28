@@ -52,6 +52,16 @@ object Connection {
       //#forName
     }
     ;{
+      val action: DBIO[Unit] = DBIO.unit
+      //#forConnection
+      // The code calling `migrate` opened `connection` and will close it
+      def migrate(connection: java.sql.Connection): Unit =
+        Database.resource(DatabaseConfig.forConnection(H2Profile, connection))
+          .use(_.run(action))
+          .unsafeRunSync()
+      //#forConnection
+    }
+    ;{
       //#forConfig
       val dc = DatabaseConfig.forProfileConfig(H2Profile, "mydb")
       val db: Resource[IO, Database] = Database.resource(dc)
