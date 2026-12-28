@@ -72,10 +72,22 @@ object RewriteBooleans {
   val ToFakeBoolean = new FunctionSymbol("RewriteBooleans.ToFakeBoolean")
   val ToRealBoolean = new FunctionSymbol("RewriteBooleans.ToRealBoolean")
 
-  def rewriteFakeBoolean(n: Node): Node =
-    IfThenElse(ConstArray(n, LiteralNode(1).infer(), LiteralNode(0).infer()))
+  def rewriteFakeBoolean(n: Node): Node = predicateToNumber(n, n.nodeType)
   def rewriteFakeBooleanWithEquals(n: Node): Node =
-    IfThenElse(ConstArray(Library.==.typed[Boolean](n, LiteralNode(1).infer()), LiteralNode(1).infer(), LiteralNode(0).infer()))
+    predicateToNumber(Library.==.typed[Boolean](n, LiteralNode(1).infer()), n.nodeType)
+
+  /** Convert a predicate to 1 or 0, or to NULL where a predicate of an Option type is NULL */
+  private def predicateToNumber(predicate: Node, tpe: Type): Node = {
+    val one = LiteralNode(1).infer()
+    val zero = LiteralNode(0).infer()
+    tpe.structural match {
+      case _: OptionType =>
+        IfThenElse(ConstArray.from(
+          Seq(predicate, one, Library.Not.typed[Boolean](predicate), zero, LiteralNode(null).infer())))
+      case _ =>
+        IfThenElse(ConstArray(predicate, one, zero))
+    }
+  }
 
   def rewriteFakeBooleanEqOne(n: Node): Node =
     Library.==.typed[Boolean](rewriteFakeBooleanWithEquals(n), LiteralNode(1).infer())
