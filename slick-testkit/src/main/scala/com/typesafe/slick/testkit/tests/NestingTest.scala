@@ -211,6 +211,26 @@ class NestingTest extends AsyncTest[RelationalTestDB] {
     setup >> t1 >> t2 >> t3 >> t4 >> t5 >> t6
   }
 
+  def testOptionOfMappedProjection = {
+    case class K(v: Int)
+    case class K2(v: Int, s: String)
+
+    class T(tag: Tag) extends Table[(Int, String)](tag, "T_OPTION_MAPPED") {
+      def id = column[Int]("ID")
+      def s = column[String]("S")
+      def k = id.<>(K.apply, (k: K) => Option(k.v))
+      def k2 = (id, s).<>((K2.apply _).tupled, K2.unapply)
+      def * = (id, s)
+    }
+    val ts = TableQuery[T]
+
+    ts.schema.create >>
+      (ts ++= Seq((1, "a"), (2, "b"))) >>
+      ts.sortBy(_.id).map(t => Rep.Some(t.k)).result.map(_ shouldBe Seq(Some(K(1)), Some(K(2)))) >>
+      ts.sortBy(_.id).map(t => (t.s, Rep.Some(t.k))).result.map(_ shouldBe Seq(("a", Some(K(1))), ("b", Some(K(2))))) >>
+      ts.sortBy(_.id).map(t => Rep.Some(t.k2)).result.map(_ shouldBe Seq(Some(K2(1, "a")), Some(K2(2, "b"))))
+  }
+
   def testGetOrElse = {
     case class Chord(name: String, popularOptions: String, id: Long = -1L)
     class Chords(tag: Tag) extends Table[Chord](tag, "chords") {
