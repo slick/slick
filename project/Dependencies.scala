@@ -22,7 +22,7 @@ object Dependencies {
         Seq.empty
     }
   }
-  val catsEffect = "org.typelevel" %% "cats-effect" % "3.7.1"
+  val catsEffect = "org.typelevel" %% "cats-effect" % "3.7.2"
   // cats-laws must match the cats-core version pulled in by catsEffect
   val catsLaws = "org.typelevel" %% "cats-laws" % "2.13.0"
   val disciplineMunit = "org.typelevel" %% "discipline-munit" % "2.0.0"
