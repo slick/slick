@@ -2,7 +2,7 @@ package com.typesafe.slick.testkit.tests
 
 import scala.util.{Failure, Success}
 import cats.effect.{IO, Resource}
-import slick.jdbc.{JdbcCapabilities, MySQLProfile}
+import slick.jdbc.{H2Profile, JdbcCapabilities, MySQLProfile}
 import com.typesafe.slick.testkit.tests.InsertTest.ExpectedException
 import com.typesafe.slick.testkit.util.{AsyncTest, JdbcTestDB}
 
@@ -256,10 +256,20 @@ class InsertTest extends AsyncTest[JdbcTestDB] {
     }
     val ts = TableQuery[T]
     def prepare = DBIO.seq(ts.schema.create, ts ++= Seq((1, "a"), (2, "b")))
-    if (tdb.capabilities.contains(JdbcCapabilities.insertOrUpdate)) {
+    val supported = tdb.profile match {
+      // H2 lacks the capability only for tables with AutoInc columns
+      case _: H2Profile => true
+      case _ => tdb.capabilities.contains(JdbcCapabilities.insertOrUpdate)
+    }
+    val expectedCount = tdb.profile match {
+      // MySQL counts an updated row twice
+      case _: MySQLProfile => 3
+      case _ => 2
+    }
+    if (supported) {
       for {
         _ <- prepare
-        _ <- ts.insertOrUpdateAll(Seq((3, "c"), (1, "d"))).map(_.foreach(_ shouldBe 3))
+        _ <- ts.insertOrUpdateAll(Seq((3, "c"), (1, "d"))).map(_.foreach(_ shouldBe expectedCount))
         _ <- ts.sortBy(_.id).result.map(_ shouldBe Seq((1, "d"), (2, "b"), (3, "c")))
       } yield ()
     } else {
