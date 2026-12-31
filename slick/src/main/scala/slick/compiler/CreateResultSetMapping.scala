@@ -47,6 +47,13 @@ class CreateResultSetMapping extends Phase {
           ProductNode(ch.map { case (_, t) => f(t) })
         case t: MappedScalaType =>
           TypeMapping(f(t.baseType), t.mapper, t.classTag)
+        case o @ OptionType(Type.Structural(m: MappedScalaType))
+          if OptionType.Primitive.unapply(Phase.removeMappedTypes.removeMappedType(o)).isDefined =>
+          val mapper = MappedScalaType.Mapper(
+            v => v.asInstanceOf[Option[Any]].map(m.mapper.toBase),
+            v => v.asInstanceOf[Option[Any]].map(m.mapper.toMapped),
+            None)
+          TypeMapping(f(OptionType(m.baseType)), mapper, o.classTag)
         case o @ OptionType(Type.Structural(el)) if !el.isInstanceOf[AtomicType] =>
           val discriminator = Select(ref, syms(curIdx)).infer()
           curIdx += 1
