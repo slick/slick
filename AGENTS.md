@@ -28,9 +28,9 @@ sbt doc
 
 ### Running Tests
 
-Read [DEVELOPING.md](DEVELOPING.md) before running tests. It covers the setting needed to load the build in a linked
-git worktree, how to select testkit tests (`testOnly` patterns and the arguments after `--`), how to set system
-properties in the forked test JVMs, and how to enable the service databases.
+Read [DEVELOPING.md](DEVELOPING.md) before running tests. It covers how to select testkit tests (`testOnly` patterns
+and the arguments after `--`), how to set system properties in the forked test JVMs, and how to enable the service
+databases.
 
 ### Development Build Tasks
 
@@ -252,7 +252,8 @@ sbt "show versionPolicyIgnoredInternalDependencyVersions"
 - `slick-testkit/src/main/scala/com/typesafe/slick/testkit/util/TestDB.scala`: Test database management
 - `slick-testkit/src/main/scala/com/typesafe/slick/testkit/util/StandardTestDBs.scala`: Standard test configurations
 - `test-dbs/testkit.github-actions.conf`: CI-specific database configurations
-- `docker-compose.yml`: Local database setup for testing
+- `mise.toml`: The service databases for testing, one set of containers per checkout
+- `docker-compose.yml`: The same databases for those who don't use mise
 
 ### Build and Version Management
 
