@@ -691,4 +691,39 @@ class JdbcMapperTest extends AsyncTest[JdbcTestDB] {
         .map(_ shouldBe Seq("other", "two", "other"))
     )
   }
+
+  /** Equal literals of the same Scala type keep their own values when their mappings differ */
+  def testEqualLiteralsWithDifferentMappings = {
+    // Passed explicitly: in Scala 2 the built-in String column type wins over a local implicit
+    val plain: BaseColumnType[String] = MappedColumnType.base[String, String](identity, identity)
+    val trimmed: BaseColumnType[String] = MappedColumnType.base[String, String](_.trim, identity)
+    val shouting: BaseColumnType[String] = MappedColumnType.base[String, String](identity, _ + "!")
+    def recreated: BaseColumnType[String] = MappedColumnType.base[String, String](_.trim, identity)
+    class T(tag: Tag) extends Table[Int](tag, "equal_literals") {
+      def id = column[Int]("id")
+      def * = id
+    }
+    val ts = TableQuery[T]
+
+    val written = (LiteralColumn(" x")(plain), LiteralColumn(" x")(trimmed))
+    val read = (LiteralColumn("x")(plain), LiteralColumn("x")(shouting))
+    val optional = (
+      LiteralColumn(Option(" x"))(plain.optionType),
+      LiteralColumn(Option(" x"))(trimmed.optionType)
+    )
+
+    seq(
+      ts.schema.create,
+      ts ++= Seq(1, 2),
+      Query(written).result.map(_ shouldBe Seq((" x", "x"))),
+      Query(written).take(1).result.map(_ shouldBe Seq((" x", "x"))),
+      Query(read).take(1).result.map(_ shouldBe Seq(("x", "x!"))),
+      Query(optional).take(1).result.map(_ shouldBe Seq((Some(" x"), Some("x")))),
+      Query((LiteralColumn(" x")(recreated), LiteralColumn(" x")(recreated))).take(1).result.map(_ shouldBe Seq(("x", "x"))),
+      ts.map(_ => written).distinct.result.map(_ shouldBe Seq((" x", "x"))),
+      ts.sortBy(_.id).map(t => (t.id, written)).take(1).result.map(_ shouldBe Seq((1, (" x", "x")))),
+      ts.join(ts.map(t => (t.id, written)).take(2)).on(_.id === _._1).map { case (t, (_, w)) => (t.id, w) }
+        .sortBy(_._1).result.map(_ shouldBe Seq((1, (" x", "x")), (2, (" x", "x"))))
+    )
+  }
 }

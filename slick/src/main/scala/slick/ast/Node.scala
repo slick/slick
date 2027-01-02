@@ -188,7 +188,7 @@ class LiteralNode(val buildType: Type, val value: Any, val volatileHint: Boolean
 
   override def hashCode = buildType.hashCode() + (if (value == null) 0 else value.asInstanceOf[AnyRef].hashCode)
   override def equals(o: Any) = o match {
-    case l: LiteralNode => buildType == l.buildType && value == l.value
+    case l: LiteralNode => value == l.value && LiteralNode.haveSameEncoding(buildType, l.buildType)
     case _              => false
   }
 }
@@ -197,6 +197,15 @@ object LiteralNode {
   def apply(tp: Type, v: Any, vol: Boolean = false): LiteralNode = new LiteralNode(tp, v, vol)
   def apply[T](v: T)(implicit tp: ScalaBaseType[T]): LiteralNode = apply(tp, v)
   def unapply(n: LiteralNode): Option[Any] = Some(n.value)
+
+  /** Whether literals of two types are encoded and decoded in the same way. Column types can compare
+    * as equal although they map values differently, so they have to be the same instance here. */
+  private def haveSameEncoding(t1: Type, t2: Type): Boolean = (t1, t2) match {
+    case (OptionType(e1), OptionType(e2)) => haveSameEncoding(e1, e2)
+    case (_: ScalaBaseType[?], _: ScalaBaseType[?]) => t1 == t2
+    case (_: BaseTypedType[?], _: BaseTypedType[?]) => t1 eq t2
+    case _ => t1 == t2
+  }
 
   private[slick] val nullOption = LiteralNode(ScalaBaseType.nullType.optionType, None)
 }
