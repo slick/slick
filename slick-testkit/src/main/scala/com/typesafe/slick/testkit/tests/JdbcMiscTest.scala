@@ -528,4 +528,26 @@ class JdbcMiscTest extends AsyncTest[JdbcTestDB] {
       records += 1
     )
   }
+
+  /** A projected condition is NULL, not false, where one of its operands is NULL */
+  def testNullConditionInProjection = {
+    class T(tag: Tag) extends Table[(Int, Option[Int], Option[Boolean])](tag, "null_conditions") {
+      def id = column[Int]("id")
+      def n = column[Option[Int]]("n")
+      def flag = column[Option[Boolean]]("flag")
+      def * = (id, n, flag)
+    }
+    val ts = TableQuery[T]
+
+    seq(
+      ts.schema.create,
+      ts ++= Seq((1, Some(1), Some(true)), (2, Some(2), Some(false)), (3, None, None)),
+      ts.sortBy(_.id).map(t => !t.flag).result.map(_ shouldBe Seq(Some(false), Some(true), None)),
+      ts.sortBy(_.id).map(t => t.n === 1).result.map(_ shouldBe Seq(Some(true), Some(false), None)),
+      ts.sortBy(_.id).map(t => t.n > 1 && t.flag).result.map(_ shouldBe Seq(Some(false), Some(false), None)),
+      ts.sortBy(_.id).map(t => t.n === 1 || t.id === 3).result.map(_ shouldBe Seq(Some(true), Some(false), Some(true))),
+      ts.sortBy(_.id).map(t => t.n.isEmpty).result.map(_ shouldBe Seq(false, false, true)),
+      ts.filter(t => (t.n === 1).isEmpty).map(_.id).result.map(_ shouldBe Seq(3))
+    )
+  }
 }
